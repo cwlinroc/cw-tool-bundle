@@ -1,0 +1,259 @@
+{
+    "name": "cw-tool-bundle",
+    "displayName": "tool-bundle",
+    "description": "a bundle of small tools",
+    "version": "0.0.1",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/cwlinroc/cw-tool-bundle"
+    },
+    "license": "MIT",
+    "publisher": "cwlinroc",
+    "engines": {
+        "vscode": "^1.103.0"
+    },
+    "categories": [
+        "Other"
+    ],
+    "activationEvents": [
+        "onStartupFinished",
+        "onCommand:extension.selectSingleQuote",
+        "onCommand:extension.selectDoubleQuote",
+        "onCommand:extension.selectEitherQuote",
+        "onCommand:extension.autoSelectQuote",
+        "onCommand:extension.autoSelectDelimiter",
+        "onCommand:extension.switchQuotes",
+        "onCommand:extension.selectParenthesis",
+        "onCommand:extension.selectBackTick",
+        "onCommand:extension.selectSquareBrackets",
+        "onCommand:extension.selectCurlyBrackets",
+        "onCommand:extension.selectParenthesisOuter",
+        "onCommand:extension.selectSquareBracketsOuter",
+        "onCommand:extension.selectCurlyBracketsOuter",
+        "onCommand:extension.selectAngleBrackets",
+        "onCommand:extension.selectInTag"
+    ],
+    "main": "./dist/extension.js",
+    "contributes": {
+        "commands": [
+            {
+                "command": "extension.selectSingleQuote",
+                "title": "Quick Select: Select inside single quote"
+            },
+            {
+                "command": "extension.selectDoubleQuote",
+                "title": "Quick Select: Select inside double quote"
+            },
+            {
+                "command": "extension.selectEitherQuote",
+                "title": "Quick Select: Select inside either quote"
+            },
+            {
+                "command": "extension.autoSelectQuote",
+                "title": "Quick Select: Auto select inside quotes or brackets"
+            },
+            {
+                "command": "extension.autoSelectDelimiter",
+                "title": "Quick Select: Auto select inside quotes or brackets"
+            },
+            {
+                "command": "extension.switchQuotes",
+                "title": "Quick Select: Switch quotes"
+            },
+            {
+                "command": "extension.selectParenthesis",
+                "title": "Quick Select: Select inside parenthesis"
+            },
+            {
+                "command": "extension.selectBackTick",
+                "title": "Quick Select: Select inside back ticks"
+            },
+            {
+                "command": "extension.selectSquareBrackets",
+                "title": "Quick Select: Select inside square brackets"
+            },
+            {
+                "command": "extension.selectCurlyBrackets",
+                "title": "Quick Select: Select inside curly brackets"
+            },
+            {
+                "command": "extension.selectParenthesisOuter",
+                "title": "Quick Select: Select outside parenthesis"
+            },
+            {
+                "command": "extension.selectSquareBracketsOuter",
+                "title": "Quick Select: Select outside square brackets"
+            },
+            {
+                "command": "extension.selectCurlyBracketsOuter",
+                "title": "Quick Select: Select outside curly brackets"
+            },
+            {
+                "command": "extension.selectAngleBrackets",
+                "title": "Quick Select: Select inside angled brackets"
+            },
+            {
+                "command": "extension.selectInTag",
+                "title": "Quick Select: Select inside tag"
+            },
+            {
+                "command": "explorer-gitignore.toggle",
+                "title": "Toggle showing Git-ignored files"
+            },
+            {
+                "command": "explorer-gitignore.hide",
+                "title": "Hide Git-ignored files",
+                "icon": "$(eye-closed)"
+            },
+            {
+                "command": "explorer-gitignore.show",
+                "title": "Show Git-ignored files",
+                "icon": "$(eye)"
+            }
+        ],
+        "keybindings": [
+            {
+                "command": "extension.selectSingleQuote",
+                "key": "ctrl+k '",
+                "mac": "cmd+k '",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectDoubleQuote",
+                "key": "ctrl+k shift+'",
+                "mac": "cmd+k shift+'",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectEitherQuote",
+                "key": "ctrl+k ;",
+                "mac": "cmd+k ;",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.autoSelectDelimiter",
+                "key": "ctrl+;",
+                "mac": "cmd+;",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.autoSelectQuote",
+                "key": "ctrl+'",
+                "mac": "cmd+'",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.switchQuotes",
+                "key": "ctrl+k shift+;",
+                "mac": "cmd+k shift+;",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectParenthesis",
+                "key": "ctrl+k shift+9",
+                "mac": "cmd+k shift+9",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectBackTick",
+                "key": "ctrl+k `",
+                "mac": "cmd+k `",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectSquareBrackets",
+                "key": "ctrl+k [",
+                "mac": "cmd+k [",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectCurlyBrackets",
+                "key": "ctrl+k shift+[",
+                "mac": "cmd+k shift+[",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectParenthesisOuter",
+                "key": "ctrl+k shift+0",
+                "mac": "cmd+k shift+0",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectSquareBracketsOuter",
+                "key": "ctrl+k ]",
+                "mac": "cmd+k ]",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectCurlyBracketsOuter",
+                "key": "ctrl+k shift+]",
+                "mac": "cmd+k shift+]",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectAngleBrackets",
+                "key": "ctrl+k shift+,",
+                "mac": "cmd+k shift+,",
+                "when": "editorFocus"
+            },
+            {
+                "command": "extension.selectInTag",
+                "key": "ctrl+k shift+.",
+                "mac": "cmd+k shift+.",
+                "when": "editorFocus"
+            }
+        ],
+        "configuration": {
+            "type": "object",
+            "title": "Quick Select configuration",
+            "properties": {
+                "quick-select.includeBackticks": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Include backticks when selecting or switching any quotes"
+                }
+            }
+        },
+        "menus": {
+            "view/title": [
+                {
+                    "command": "explorer-gitignore.show",
+                    "group": "navigation@21",
+                    "when": "view == 'workbench.explorer.fileView' && explorer-gitignore.hidden"
+                },
+                {
+                    "command": "explorer-gitignore.hide",
+                    "group": "navigation@21",
+                    "when": "view == 'workbench.explorer.fileView' && !explorer-gitignore.hidden"
+                }
+            ]
+        }
+    },
+    "scripts": {
+        "vscode:prepublish": "pnpm run package",
+        "compile": "pnpm run check-types && pnpm run lint && node esbuild.js",
+        "watch": "npm-run-all -p watch:*",
+        "watch:esbuild": "node esbuild.js --watch",
+        "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+        "package": "pnpm run check-types && pnpm run lint && node esbuild.js --production",
+        "compile-tests": "tsc -p . --outDir out",
+        "watch-tests": "tsc -p . -w --outDir out",
+        "pretest": "pnpm run compile-tests && pnpm run compile && pnpm run lint",
+        "check-types": "tsc --noEmit",
+        "lint": "eslint src",
+        "test": "vscode-test"
+    },
+    "devDependencies": {
+        "@types/mocha": "10.0.10",
+        "@types/node": "25.6.0",
+        "@types/vscode": "1.103.0",
+        "@vscode/test-cli": "0.0.12",
+        "@vscode/test-electron": "2.5.2",
+        "esbuild": "0.28.0",
+        "eslint": "10.2.0",
+        "npm-run-all2": "8.0.4",
+        "typescript": "6.0.2",
+        "typescript-eslint": "8.58.1"
+    },
+    "packageManager": "pnpm@10.33.0+sha512.10568bb4a6afb58c9eb3630da90cc9516417abebd3fabbe6739f0ae795728da1491e9db5a544c76ad8eb7570f5c4bb3d6c637b2cb41bfdcdb47fa823c8649319"
+}
