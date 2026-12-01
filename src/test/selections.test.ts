@@ -16,14 +16,137 @@ async function createTestDocument(content: string): Promise<vscode.TextDocument>
     return doc;
 }
 
-async function setEditorSelection(editor: vscode.TextEditor, selection: vscode.Selection): Promise<void> {
-    editor.selection = selection;
-    await new Promise(resolve => setTimeout(resolve, 10));
+async function ensureActiveEditor(editor: vscode.TextEditor): Promise<vscode.TextEditor> {
+    const targetUri = editor.document.uri.toString();
+    if (vscode.window.activeTextEditor?.document.uri.toString() === targetUri) {
+        return vscode.window.activeTextEditor;
+    }
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+        await vscode.window.showTextDocument(editor.document, { preview: false, preserveFocus: false });
+        if (vscode.window.activeTextEditor?.document.uri.toString() === targetUri) {
+            return vscode.window.activeTextEditor;
+        }
+
+        await new Promise<void>(resolve => {
+            let settled = false;
+            const finish = () => {
+                if (settled) { return; }
+                settled = true;
+                disposable.dispose();
+                clearTimeout(timer);
+                resolve();
+            };
+            const disposable = vscode.window.onDidChangeActiveTextEditor(active => {
+                if (active?.document.uri.toString() === targetUri) {
+                    finish();
+                }
+            });
+            const timer = setTimeout(finish, 200);
+        });
+
+        if (vscode.window.activeTextEditor?.document.uri.toString() === targetUri) {
+            return vscode.window.activeTextEditor;
+        }
+    }
+
+    return vscode.window.activeTextEditor ?? editor;
 }
 
-async function executeCommand(command: string): Promise<void> {
-    await vscode.commands.executeCommand(command);
-    await new Promise(resolve => setTimeout(resolve, 10));
+async function setEditorSelection(editor: vscode.TextEditor, selection: vscode.Selection): Promise<void> {
+    const activeEditor = await ensureActiveEditor(editor);
+    if (activeEditor.selection.isEqual(selection)) {
+        return;
+    }
+
+    const targetUri = activeEditor.document.uri.toString();
+    await new Promise<void>(resolve => {
+        let settled = false;
+        const finish = () => {
+            if (settled) { return; }
+            settled = true;
+            disposable.dispose();
+            clearTimeout(timer);
+            resolve();
+        };
+        const disposable = vscode.window.onDidChangeTextEditorSelection(e => {
+            if (
+                e.textEditor.document.uri.toString() === targetUri &&
+                e.selections.length > 0 &&
+                e.selections[0].isEqual(selection)
+            ) {
+                finish();
+            }
+        });
+        const timer = setTimeout(finish, 500);
+        activeEditor.selection = selection;
+    });
+}
+
+async function executeCommand(editor: vscode.TextEditor, command: string): Promise<void> {
+    const targetUri = editor.document.uri.toString();
+    const preSelection = editor.selection;
+    const preVersion = editor.document.version;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const activeEditor = await ensureActiveEditor(editor);
+        if (!activeEditor.selection.isEqual(preSelection)) {
+            await setEditorSelection(activeEditor, preSelection);
+        }
+
+        const confirmedSelections: vscode.Selection[] = [];
+        let notifyWaiter: (() => void) | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const disposable = vscode.window.onDidChangeTextEditorSelection(e => {
+            if (e.textEditor.document.uri.toString() === targetUri && e.selections.length > 0) {
+                confirmedSelections.push(e.selections[0]);
+                notifyWaiter?.();
+            }
+        });
+
+        try {
+            await vscode.commands.executeCommand(command);
+            const postSelection = activeEditor.selection;
+
+            if (!postSelection.isEqual(preSelection)) {
+                if (!confirmedSelections.some(s => s.isEqual(postSelection))) {
+                    await new Promise<void>(resolve => {
+                        let settled = false;
+                        const finish = () => {
+                            if (settled) { return; }
+                            settled = true;
+                            notifyWaiter = undefined;
+                            if (timer !== undefined) {
+                                clearTimeout(timer);
+                                timer = undefined;
+                            }
+                            resolve();
+                        };
+                        notifyWaiter = () => {
+                            if (confirmedSelections.some(s => s.isEqual(postSelection))) {
+                                finish();
+                            }
+                        };
+                        timer = setTimeout(finish, 500);
+                    });
+                }
+            } else {
+                await new Promise(resolve => setTimeout(resolve, 20));
+            }
+        } finally {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+            }
+            disposable.dispose();
+        }
+
+        if (
+            vscode.window.activeTextEditor?.document.uri.toString() === targetUri ||
+            editor.document.version !== preVersion
+        ) {
+            return;
+        }
+    }
 }
 
 function createSelection(startLine: number, startChar: number, endLine: number, endChar: number): vscode.Selection {
@@ -39,40 +162,59 @@ function createPosition(line: number, character: number): vscode.Position {
 
 async function runTestCase(testCase: TestCase, command: string): Promise<void> {
     const doc = await createTestDocument(testCase.content);
-    const editor = await vscode.window.showTextDocument(doc);
+    const editor = await vscode.window.showTextDocument(doc, { preview: false, preserveFocus: false });
 
-    const cursorSelection = new vscode.Selection(testCase.cursorPosition, testCase.cursorPosition);
-    await setEditorSelection(editor, cursorSelection);
+    try {
+        const cursorSelection = new vscode.Selection(testCase.cursorPosition, testCase.cursorPosition);
+        await setEditorSelection(editor, cursorSelection);
 
-    await executeCommand(command);
+        await executeCommand(editor, command);
 
-    const actualSelection = editor.selection;
+        const actualSelection = editor.selection;
 
-    assert.strictEqual(
-        actualSelection.start.line,
-        testCase.expectedSelection.start.line,
-        `${testCase.description}: Start line mismatch`
-    );
-    assert.strictEqual(
-        actualSelection.start.character,
-        testCase.expectedSelection.start.character,
-        `${testCase.description}: Start character mismatch`
-    );
-    assert.strictEqual(
-        actualSelection.end.line,
-        testCase.expectedSelection.end.line,
-        `${testCase.description}: End line mismatch`
-    );
-    assert.strictEqual(
-        actualSelection.end.character,
-        testCase.expectedSelection.end.character,
-        `${testCase.description}: End character mismatch`
-    );
-
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        assert.strictEqual(
+            actualSelection.start.line,
+            testCase.expectedSelection.start.line,
+            `${testCase.description}: Start line mismatch`
+        );
+        assert.strictEqual(
+            actualSelection.start.character,
+            testCase.expectedSelection.start.character,
+            `${testCase.description}: Start character mismatch`
+        );
+        assert.strictEqual(
+            actualSelection.end.line,
+            testCase.expectedSelection.end.line,
+            `${testCase.description}: End line mismatch`
+        );
+        assert.strictEqual(
+            actualSelection.end.character,
+            testCase.expectedSelection.end.character,
+            `${testCase.description}: End character mismatch`
+        );
+    } finally {
+        await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    }
 }
 
 suite('Selection Tests', () => {
+    suiteSetup(async () => {
+        const extension = vscode.extensions.getExtension('cwlinroc.cw-tool-bundle');
+        if (extension && !extension.isActive) {
+            await extension.activate();
+        }
+        try {
+            await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+        } catch {
+            // ignore if command is unavailable
+        }
+    });
+
+    teardown(async () => {
+        for (let i = 0; i < 10 && vscode.window.activeTextEditor; i++) {
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+        }
+    });
     suite('Quote Selection Tests', () => {
         test('Select inside single quotes - basic', async () => {
             const testCase: TestCase = {
@@ -181,14 +323,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectBackTick');
+            await executeCommand(editor, 'extension.selectBackTick');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world') || actualSelection.isEmpty, 'Should select backtick content or remain unchanged if not found');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Select either quote - single quotes', async () => {
@@ -198,14 +340,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectEitherQuote');
+            await executeCommand(editor, 'extension.selectEitherQuote');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world'), 'Should select quote content intelligently');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Select either quote - double quotes', async () => {
@@ -227,7 +369,7 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectParenthesis');
+            await executeCommand(editor, 'extension.selectParenthesis');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
@@ -235,7 +377,7 @@ suite('Selection Tests', () => {
             assert.ok(!actualSelection.isEmpty, 'Should select something');
             assert.ok(selectedText.includes('hello world'), 'Should select content inside parentheses');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Select inside parentheses - cursor at very start', async () => {
@@ -295,14 +437,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectSquareBrackets');
+            await executeCommand(editor, 'extension.selectSquareBrackets');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world') || actualSelection.isEmpty, 'Should select bracket content or remain unchanged if not found');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Select inside square brackets - cursor at very start', async () => {
@@ -342,14 +484,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 16), createPosition(0, 16));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectCurlyBrackets');
+            await executeCommand(editor, 'extension.selectCurlyBrackets');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world') || actualSelection.isEmpty, 'Should select brace content or remain unchanged if not found');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Select inside curly brackets - cursor at very start', async () => {
@@ -389,14 +531,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 22), createPosition(0, 22));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectAngleBrackets');
+            await executeCommand(editor, 'extension.selectAngleBrackets');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world') || actualSelection.isEmpty, 'Should select angle bracket content or remain unchanged if not found');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Select inside angle brackets - cursor at very start', async () => {
@@ -469,14 +611,14 @@ suite('Selection Tests', () => {
             const editor = await vscode.window.showTextDocument(doc);
 
             await setEditorSelection(editor, createSelection(0, 18, 0, 18));
-            await executeCommand('extension.switchQuotes');
+            await executeCommand(editor, 'extension.switchQuotes');
 
             const newContent = doc.getText();
 
             assert.ok(newContent.includes('hello world'), 'Content should be preserved');
             assert.ok(newContent.includes('const text ='), 'Structure should be preserved');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Switch quotes preserves content', async () => {
@@ -484,13 +626,13 @@ suite('Selection Tests', () => {
             const editor = await vscode.window.showTextDocument(doc);
 
             await setEditorSelection(editor, createSelection(0, 18, 0, 18));
-            await executeCommand('extension.switchQuotes');
+            await executeCommand(editor, 'extension.switchQuotes');
 
             const newContent = doc.getText();
             assert.ok(newContent.includes('hello world'), 'Content should be preserved');
             assert.ok(newContent.includes('const text ='), 'Structure should be preserved');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
     });
 
@@ -502,7 +644,7 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 10), createPosition(0, 10));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectInTag');
+            await executeCommand(editor, 'extension.selectInTag');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
@@ -510,7 +652,7 @@ suite('Selection Tests', () => {
             assert.ok(!actualSelection.isEmpty, 'Should select something');
             assert.ok(selectedText.includes('hello world'), 'Should select content between tags');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Select inside tag - nested', async () => {
@@ -520,7 +662,7 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 15), createPosition(0, 15));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectInTag');
+            await executeCommand(editor, 'extension.selectInTag');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
@@ -528,7 +670,7 @@ suite('Selection Tests', () => {
             assert.ok(!actualSelection.isEmpty, 'Should select something');
             assert.ok(selectedText.includes('hello'), 'Should select content inside innermost tag');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
     });
 
@@ -560,14 +702,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectQuote');
+            await executeCommand(editor, 'extension.autoSelectQuote');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world'), 'Should select backtick content');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select quote - next quote when quote already selected', async () => {
@@ -577,14 +719,14 @@ suite('Selection Tests', () => {
             const quoteSelection = new vscode.Selection(createPosition(0, 11), createPosition(0, 16));
             await setEditorSelection(editor, quoteSelection);
 
-            await executeCommand('extension.autoSelectQuote');
+            await executeCommand(editor, 'extension.autoSelectQuote');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('second text'), 'Should select next quote when quote already selected');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select quote - next quote from cursor position', async () => {
@@ -594,14 +736,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 8), createPosition(0, 8));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectQuote');
+            await executeCommand(editor, 'extension.autoSelectQuote');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello'), 'Should select next quote from cursor');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select quote - mixed quote types', async () => {
@@ -611,14 +753,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectQuote');
+            await executeCommand(editor, 'extension.autoSelectQuote');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('double'), 'Should select correct quote type');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select quote - no quotes available', async () => {
@@ -680,7 +822,7 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
@@ -688,7 +830,7 @@ suite('Selection Tests', () => {
             assert.ok(!actualSelection.isEmpty, 'Should select something');
             assert.ok(selectedText.includes('hello world'), 'Should select content inside parentheses');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - inside square brackets', async () => {
@@ -698,14 +840,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 18), createPosition(0, 18));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world'), 'Should select bracket content');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - inside curly brackets', async () => {
@@ -715,14 +857,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 16), createPosition(0, 16));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world'), 'Should select brace content');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - expand to outer when delimiter selected', async () => {
@@ -732,14 +874,14 @@ suite('Selection Tests', () => {
             const innerSelection = new vscode.Selection(createPosition(0, 11), createPosition(0, 16));
             await setEditorSelection(editor, innerSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
 
             assert.ok(actualSelection.start.character <= 10, 'Should expand to outer delimiter');
             assert.ok(actualSelection.end.character >= 17, 'Should expand to outer delimiter');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - next delimiter from cursor', async () => {
@@ -749,7 +891,7 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 2), createPosition(0, 2));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
@@ -757,7 +899,7 @@ suite('Selection Tests', () => {
             assert.ok(!actualSelection.isEmpty, 'Should select something');
             assert.ok(selectedText.includes('first'), 'Should select next delimiter content');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - nested same line', async () => {
@@ -767,14 +909,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 17), createPosition(0, 17));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('inner text'), 'Should select innermost delimiter');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - multiline selection', async () => {
@@ -784,7 +926,7 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(1, 5), createPosition(1, 5));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
 
@@ -792,7 +934,7 @@ suite('Selection Tests', () => {
             // let's just verify it doesn't crash and handles the case gracefully
             assert.ok(actualSelection !== undefined, 'Selection should be defined');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - angle brackets', async () => {
@@ -802,14 +944,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 22), createPosition(0, 22));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.autoSelectDelimiter');
+            await executeCommand(editor, 'extension.autoSelectDelimiter');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world'), 'Should select angle bracket content');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Auto select delimiter - no delimiters available', async () => {
@@ -871,7 +1013,7 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 17), createPosition(0, 17));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectParenthesis');
+            await executeCommand(editor, 'extension.selectParenthesis');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
@@ -879,7 +1021,7 @@ suite('Selection Tests', () => {
             assert.ok(!actualSelection.isEmpty, 'Should select something');
             assert.ok(selectedText.includes('inner text'), 'Should select innermost parentheses content');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Multiple quotes on same line - select correct pair', async () => {
@@ -899,14 +1041,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(1, 8), createPosition(1, 8));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectBackTick');
+            await executeCommand(editor, 'extension.selectBackTick');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('line2 content'), 'Should select multiline content inside backticks');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Empty selection when no matching delimiters', async () => {
@@ -926,14 +1068,14 @@ suite('Selection Tests', () => {
             const cursorSelection = new vscode.Selection(createPosition(0, 13), createPosition(0, 13));
             await setEditorSelection(editor, cursorSelection);
 
-            await executeCommand('extension.selectSingleQuote');
+            await executeCommand(editor, 'extension.selectSingleQuote');
 
             const actualSelection = editor.selection;
             const selectedText = doc.getText(actualSelection);
 
             assert.ok(selectedText.includes('hello world'), 'Should select quote content when cursor is at delimiter');
 
-            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
         });
 
         test('Adjacent empty delimiters - parentheses', async () => {

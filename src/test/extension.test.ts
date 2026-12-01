@@ -5,15 +5,12 @@ suite('Extension Test Suite', () => {
     vscode.window.showInformationMessage('Start all tests.');
 
     test('Extension activation', async () => {
-        const extensionId = 'undefined_publisher.cw-tool-bundle';
+        const extensionId = 'cwlinroc.cw-tool-bundle';
         const extension = vscode.extensions.getExtension(extensionId);
-        
-        if (extension) {
-            await extension.activate();
-            assert.ok(extension.isActive, 'Extension should be activated');
-        } else {
-            console.log('Extension not found during test');
-        }
+
+        assert.ok(extension, 'Extension should be found');
+        await extension.activate();
+        assert.ok(extension.isActive, 'Extension should be activated');
     });
 
     test('Extension commands are registered', async () => {
