@@ -1,5 +1,10 @@
+.claude/settings.local.json
 .vscode/**
 .vscode-test/**
+out/**
+!out/extension.js
+pnpm-workspace.yaml
+release/**
 out/**
 node_modules/**
 src/**

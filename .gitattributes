@@ -106,6 +106,7 @@
 # Auto detect text files and perform LF normalization
 *          text=auto
 
+*.vsix     binary
 *.cs       text diff=csharp
 *.cshtml   text diff=html
 *.csx      text diff=csharp
