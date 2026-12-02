@@ -636,6 +636,133 @@ suite('Selection Tests', () => {
         });
     });
 
+    suite('Toggle Surrounding Quotes Tests', () => {
+        const toggle = 'extension.toggleQuotes';
+
+        async function openSelection(content: string, selection: vscode.Selection) {
+            const editor = await vscode.window.showTextDocument(await createTestDocument(content), { preview: false });
+            await setEditorSelection(editor, selection);
+            return editor;
+        }
+
+        function assertSelection(editor: vscode.TextEditor, expected: vscode.Selection) {
+            assert.ok(editor.selection.anchor.isEqual(expected.anchor), 'Selection anchor');
+            assert.ok(editor.selection.active.isEqual(expected.active), 'Selection active end');
+        }
+
+        test('Removes only the matching pair and immediately restores a reversed selection', async () => {
+            const original = "'first' + 'second'";
+            const before = createSelection(0, 17, 0, 11);
+            const editor = await openSelection(original, before);
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), "'first' + second");
+            assert.strictEqual(editor.document.getText(editor.selection), 'second');
+            assertSelection(editor, createSelection(0, 16, 0, 10));
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), original);
+            assertSelection(editor, before);
+        });
+
+        test('Supports a caret inside empty quotes', async () => {
+            const before = createSelection(0, 2, 0, 2);
+            const editor = await openSelection('x""y', before);
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), 'xy');
+            assertSelection(editor, createSelection(0, 1, 0, 1));
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), 'x""y');
+            assertSelection(editor, before);
+        });
+
+        test('Preserves multiline backtick content and line endings', async () => {
+            const before = createSelection(0, 2, 1, 2);
+            const editor = await openSelection('x`ab\r\ncd`y', before);
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), 'xab\r\ncdy');
+            assertSelection(editor, createSelection(0, 1, 1, 2));
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), 'x`ab\r\ncd`y');
+            assertSelection(editor, before);
+        });
+
+        test('Respects the backtick setting', async function () {
+            this.timeout(10000);
+            const config = vscode.workspace.getConfiguration('quick-select');
+            const global = config.inspect<boolean>('includeBackticks')?.globalValue;
+            await config.update('includeBackticks', false, vscode.ConfigurationTarget.Global);
+            try {
+                const editor = await openSelection('`abc`', createSelection(0, 1, 0, 4));
+                await vscode.commands.executeCommand(toggle);
+                assert.strictEqual(editor.document.getText(), '`abc`');
+            } finally {
+                await config.update('includeBackticks', global, vscode.ConfigurationTarget.Global);
+            }
+        });
+
+        test('Leaves partial selections, outer selections, and gaps between pairs alone', async () => {
+            const original = "'abc' 'def'";
+            const editor = await openSelection(original, createSelection(0, 1, 0, 3));
+            for (const selection of [
+                createSelection(0, 1, 0, 3),
+                createSelection(0, 0, 0, 5),
+                createSelection(0, 5, 0, 6),
+                createSelection(0, 1, 0, 10),
+            ]) {
+                await setEditorSelection(editor, selection);
+                await vscode.commands.executeCommand(toggle);
+                assert.strictEqual(editor.document.getText(), original);
+                assertSelection(editor, selection);
+            }
+        });
+
+        test('Moving the selection away and back invalidates restore', async () => {
+            const editor = await openSelection('"abc"', createSelection(0, 1, 0, 4));
+            await vscode.commands.executeCommand(toggle);
+            const unquoted = editor.selection;
+            await setEditorSelection(editor, createSelection(0, 1, 0, 1));
+            await setEditorSelection(editor, unquoted);
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), 'abc');
+        });
+
+        test('Editing the same document without touching the selection invalidates restore', async () => {
+            const editor = await openSelection('"abc" xyz', createSelection(0, 1, 0, 4));
+            await vscode.commands.executeCommand(toggle);
+            const unquoted = editor.selection;
+            assert.ok(await editor.edit(builder => builder.insert(createPosition(0, 7), '!')));
+            assertSelection(editor, unquoted);
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), 'abc xyz!');
+        });
+
+        test('Editing another document does not invalidate restore', async () => {
+            const other = await createTestDocument('other');
+            const editor = await openSelection('"abc"', createSelection(0, 1, 0, 4));
+            await vscode.commands.executeCommand(toggle);
+            const edit = new vscode.WorkspaceEdit();
+            edit.insert(other.uri, createPosition(0, 5), '!');
+            assert.ok(await vscode.workspace.applyEdit(edit));
+            assert.strictEqual(other.getText(), 'other!');
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), '"abc"');
+        });
+
+        test('Switching away and back invalidates restore', async () => {
+            const editor = await openSelection("'abc'", createSelection(0, 1, 0, 4));
+            await vscode.commands.executeCommand(toggle);
+            const other = await vscode.window.showTextDocument(await createTestDocument('other'), {
+                viewColumn: vscode.ViewColumn.Beside,
+                preview: false,
+            });
+            assert.notStrictEqual(await ensureActiveEditor(other), editor);
+            await vscode.window.showTextDocument(editor.document, { viewColumn: editor.viewColumn });
+            assert.strictEqual(vscode.window.activeTextEditor, editor);
+            assertSelection(editor, createSelection(0, 0, 0, 3));
+            await vscode.commands.executeCommand(toggle);
+            assert.strictEqual(editor.document.getText(), 'abc');
+        });
+    });
+
     suite('Tag Selection Tests', () => {
         test('Select inside tag - basic', async () => {
             const doc = await createTestDocument('<div>hello world</div>');

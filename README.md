@@ -2,6 +2,18 @@
 
 for more customization and self-learning purposes.
 
+## Toggle surrounding quotes
+
+Run **Quick Select: Toggle surrounding quotes** (`extension.toggleQuotes`) with
+a single selection covering exactly the contents of a matched pair of single
+quotes, double quotes, or backticks. A caret between an empty pair also works.
+The command removes only the delimiters and keeps the content selected. Run it
+again to put the original delimiters back, as long as you haven't moved the
+selection, edited that document, switched editors, or left the VS Code window.
+Backticks can span lines and respect `quick-select.includeBackticks`.
+Like the quote selection commands, this matches literal delimiters rather than
+parsing the document's programming language.
+
 ## inspired or forked from these extensions
 
 - [vscode-toggle-explorer-gitignore](https://github.com/timgthomas/vscode-toggle-explorer-gitignore)

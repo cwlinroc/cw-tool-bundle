@@ -28,6 +28,7 @@ suite('Extension Test Suite', () => {
             'extension.selectSquareBracketsOuter',
             'extension.selectCurlyBracketsOuter',
             'extension.switchQuotes',
+            'extension.toggleQuotes',
             'extension.selectInTag',
             'extension.autoSelectQuote',
             'extension.autoSelectDelimiter'

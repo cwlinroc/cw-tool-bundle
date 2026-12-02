@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { findSingleSelect } from './singleSelect';
 import { charRange } from './utils';
 
-function getSwitchables() {
+export function getSwitchables() {
     const includeBackTicks = vscode.workspace.getConfiguration('quick-select').get<boolean>('includeBackticks');
     return ['"', "'"].concat(includeBackTicks ? ['`'] : []);
 }
