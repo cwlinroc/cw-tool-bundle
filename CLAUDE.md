@@ -22,22 +22,22 @@ This is a VS Code extension called "cw-tool-bundle" that provides quick text sel
 
 The extension implements text selection through two main patterns:
 
-1. **singleSelect** (`src/features/selections.ts:4-10`) - Handles quote-like delimiters that use the same character for start/end (quotes, backticks)
-2. **matchingSelect** (`src/features/selections.ts:121-164`) - Handles paired delimiters with different start/end characters (brackets, parentheses, angle brackets)
+1. **singleSelect** (`src/features/selection/singleSelect.ts`) - Handles quote-like delimiters that use the same character for start/end (quotes, backticks)
+2. **matchingSelect** (`src/features/selection/matchingSelect.ts`) - Handles paired delimiters with different start/end characters (brackets, parentheses, angle brackets)
 
 ### Key Functions
 
-- `_getCharacterIndexes` (`src/features/selections.ts:166-179`) - Locates all instances of a character on a line
-- `_findNext`/`_findPrevious` (`src/features/selections.ts:181-237`) - Navigate through nested delimiter pairs using nesting counters
-- `_findSingleSelect` (`src/features/selections.ts:12-55`) - Core selection logic for same-character delimiters with multiline support
-- `selectEitherQuote` (`src/features/selections.ts:62-78`) - Intelligent quote selection that finds the best matching quote pair
-- `switchQuotes` (`src/features/selections.ts:86-119`) - Cycles through quote types based on configuration
-- `autoSelectQuote` (`src/features/selections.ts:255-330`) - Advanced auto-selection for quotes with next quote detection
-- `autoSelectDelimiter` (`src/features/selections.ts:371-521`) - Advanced auto-selection for any delimiters including multiline support
+- `getCharacterIndexes` (`src/features/selection/utils.ts`) - Locates all instances of a character on a line
+- `findNext`/`findPrevious` (`src/features/selection/utils.ts`) - Navigate through nested delimiter pairs using nesting counters
+- `findSingleSelect` (`src/features/selection/singleSelect.ts`) - Core selection logic for same-character delimiters with multiline support
+- `selectEitherQuote` (`src/features/selection/quoteActions.ts`) - Intelligent quote selection that finds the best matching quote pair
+- `switchQuotes` (`src/features/selection/quoteActions.ts`) - Cycles through quote types based on configuration
+- `autoSelectQuote` (`src/features/selection/autoSelectQuote.ts`) - Advanced auto-selection for quotes with next quote detection
+- `autoSelectDelimiter` (`src/features/selection/autoSelectDelimiter.ts`) - Advanced auto-selection for any delimiters including multiline support
 
 ### Command Registration
 
-All commands are registered in `src/extension.ts:9-28` with parameters passed to the core selection functions. The extension exports an `activate` function that registers 15 different selection commands with VS Code.
+All selection commands are registered in `src/features/selection/index.ts` (`registerSelectionFeatures`) and invoked from `src/extension.ts`. The extension exports an `activate` function that registers 15 different selection commands with VS Code.
 
 ### Build System
 

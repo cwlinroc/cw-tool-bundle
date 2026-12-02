@@ -2,7 +2,7 @@
 // Import the module and reference it with the alias vscode in your code below
 import * as vscode from 'vscode';
 
-import { registerSelectionFeatures } from './features/selections';
+import { registerSelectionFeatures } from './features/selection';
 import { registerToggleGitFeatures } from './features/toggleGit';
 import { registerStatusBarTime } from './features/statusBarTime';
 
